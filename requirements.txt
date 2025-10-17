@@ -1,0 +1,6 @@
+numpy>=1.23
+pandas>=1.5
+yfinance>=0.2.40
+matplotlib>=3.7
+mplfinance>=0.12.10b0
+requests>=2.31
