@@ -614,8 +614,42 @@ class ProfessionalTradingGUI:
                 messagebox.showerror("错误", f"无法下载 {symbol} 的数据，请检查股票代码")
                 return
 
-            # Normalize columns
-            data.columns = [c.title() for c in data.columns]
+            # Normalize columns: handle both single-level and MultiIndex from yfinance
+            if isinstance(data.columns, pd.MultiIndex):
+                # yfinance can return (Field, Ticker). Build a single-level OHLCV DataFrame.
+                requested_symbol = self.symbol_var.get().strip()
+                ohlcv_fields = ['Open', 'High', 'Low', 'Close', 'Volume']
+                out: Dict[str, pd.Series] = {}
+
+                # Iterate expected fields and select the column for our symbol when possible
+                for field in ohlcv_fields:
+                    if field in data.columns.get_level_values(0):
+                        sub = data[field]
+                        # sub is Series for single ticker, DataFrame for multiple tickers
+                        if isinstance(sub, pd.DataFrame):
+                            chosen = None
+                            # Try exact match first
+                            if requested_symbol in sub.columns:
+                                chosen = requested_symbol
+                            else:
+                                # Try simple case variants
+                                candidates = [requested_symbol.upper(), requested_symbol.lower()]
+                                for cand in candidates:
+                                    if cand in sub.columns:
+                                        chosen = cand
+                                        break
+                            if chosen is None and len(sub.columns) > 0:
+                                # Fall back to the first available ticker
+                                chosen = sub.columns[0]
+                            series = sub[chosen]
+                        else:
+                            series = sub
+                        out[field] = series.astype(float)
+                data = pd.DataFrame(out)
+            else:
+                # Single-level columns: standardize names to title-case
+                rename_map: Dict[str, str] = {str(c): str(c).title() for c in data.columns}
+                data = data.rename(columns=rename_map)
 
             self.data = data.copy()
             self.data.index = pd.to_datetime(self.data.index)
