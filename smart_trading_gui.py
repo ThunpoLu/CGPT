@@ -609,13 +609,41 @@ class ProfessionalTradingGUI:
             self.result_text.insert(tk.END, f"正在下载 {symbol} 的数据...\n")
             self.root.update()
 
-            data = yf.download(symbol, start=start_date, end=end_date, progress=False)
+            data = yf.download(symbol, start=start_date, end=end_date, progress=False, group_by='column')
             if data is None or data.empty:
                 messagebox.showerror("错误", f"无法下载 {symbol} 的数据，请检查股票代码")
                 return
 
-            # Normalize columns
-            data.columns = [c.title() for c in data.columns]
+            # Normalize columns: handle MultiIndex from yfinance and standardize names
+            if isinstance(data.columns, pd.MultiIndex):
+                def _flatten_col(col) -> str:
+                    try:
+                        items = [str(x) for x in col]
+                    except Exception:
+                        items = [str(col)]
+                    fields = {'open', 'high', 'low', 'close', 'adj close', 'volume'}
+                    for item in items:
+                        if item.lower() in fields:
+                            return item
+                    return '_'.join(items)
+                flattened = [_flatten_col(c) for c in data.columns]
+            else:
+                flattened = [str(c) for c in data.columns]
+
+            mapping = {
+                'open': 'Open', 'high': 'High', 'low': 'Low', 'close': 'Close',
+                'adj close': 'Adj Close', 'volume': 'Volume'
+            }
+            normalized = [mapping.get(c.lower(), c) for c in flattened]
+
+            lower_idx = pd.Index([c.lower() for c in normalized])
+            mask = ~lower_idx.duplicated(keep='first')
+            data = data.loc[:, mask]
+            data.columns = [normalized[i] for i, keep in enumerate(mask) if keep]
+
+            # If Close missing but Adj Close present, use Adj Close as Close
+            if 'Close' not in data.columns and 'Adj Close' in data.columns:
+                data['Close'] = data['Adj Close']
 
             self.data = data.copy()
             self.data.index = pd.to_datetime(self.data.index)
